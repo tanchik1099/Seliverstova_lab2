@@ -1,13 +1,16 @@
 import random,csv,statistics
 from collections import defaultdict
-N,Q=1400,16950
+import json
+from pathlib import Path
+C=json.loads(Path(__file__).with_name("config.json").read_text())
+N,Q=C["nodes"],C["queries"]
 
 def run(scenario,alg):
- r=random.Random(69); ids=[f'{x:08x}' for x in r.sample(range(2**32),N)]; graph=[set() for _ in ids]
+ r=random.Random(C["seed"]); ids=[f'{x:08x}' for x in r.sample(range(2**32),N)]; graph=[set() for _ in ids]
  for u in range(N):
   for v in [(u+1)%N,(u+7)%N,r.randrange(N),r.randrange(N)]:
    if u!=v: graph[u].add(v);graph[v].add(u)
- active=set(range(N)); work=[(r.randrange(N),r.randrange(N)) for _ in range(Q)]; fail=random.Random(70); route={}; last=-1
+ active=set(range(N)); work=[(r.randrange(N),r.randrange(N)) for _ in range(Q)]; fail=random.Random(C["failure_seed"]); route={}; last=-1
  def rebuild():
   buckets=defaultdict(list)
   for v in sorted(active):
@@ -15,21 +18,21 @@ def run(scenario,alg):
   return {u:{(k,d):min(buckets[ids[u][:k]+d],key=lambda v:abs(u-v)) for k in range(8) for d in '0123456789abcdef' if d!=ids[u][k] and ids[u][:k]+d in buckets} for u in active}
  if alg=='Tapestry':route=rebuild()
  for j,(s,target) in enumerate(work):
-  t=j*600/Q; e=int(t//20)
+  t=j*C["duration_s"]/Q; e=int(t//C["epoch_s"])
   if e!=last:
    last=e
-   if scenario=='churn' and e>0:active=set(range(N))-set(fail.sample(range(N),98))
-   if scenario=='mass' and e==15:active-=set(fail.sample(range(N),98))
+   if scenario=='churn' and e>0:active=set(range(N))-set(fail.sample(range(N),C["failed_nodes"]))
+   if scenario=='mass' and e==C["mass_epoch"]:active-=set(fail.sample(range(N),C["failed_nodes"]))
    overhead=0
-   if alg=='Tapestry' and scenario!='stable' and e%2==0:
-    route=rebuild();overhead=2*sum(map(len,route.values()))/(len(active)*20)
-   if alg=='Ping-pong' and scenario!='stable':overhead=2*sum(len(graph[u]) for u in active)/(len(active)*20)
+   if alg=='Tapestry' and scenario!='stable' and e%C["repair_epochs"]==0:
+    route=rebuild();overhead=2*sum(map(len,route.values()))/(len(active)*C["epoch_s"])
+   if alg=='Ping-pong' and scenario!='stable':overhead=2*sum(len(graph[u]) for u in active)/(len(active)*C["epoch_s"])
    state=statistics.mean(map(len,route.values())) if alg=='Tapestry' else statistics.mean(map(len,graph))
    alive=sorted(active)
   if s not in active:s=alive[s%len(alive)]
   if target not in active:target=alive[target%len(alive)]
-  u=s;h=m=delay=0;seen={u};stack=[u];rr=random.Random(j+69)
-  while u!=target and delay<10000:
+  u=s;h=m=delay=0;seen={u};stack=[u];rr=random.Random(j+C["seed"])
+  while u!=target and delay<C["timeout_ms"]/2:
    if alg=='Tapestry':
     p=next(k for k in range(8) if ids[u][k]!=ids[target][k]);v=route.get(u,{}).get((p,ids[target][p]))
     if v is None or v in seen:break
@@ -46,8 +49,8 @@ def run(scenario,alg):
      if not stack:break
      v=stack[-1];m+=1
    delay+=5+abs(u-v)%16;h+=1;seen.add(v);u=v
-  ok=int(u==target and 2*delay<=20000)
-  yield [scenario,alg,t,ok,h,2*delay if ok else 20000,m+h if ok else m,overhead,state]
+  ok=int(u==target and 2*delay<=C["timeout_ms"])
+  yield [scenario,alg,t,ok,h,2*delay if ok else C["timeout_ms"],m+h if ok else m,overhead,state]
 if __name__=='__main__':
  with open('results.csv','w',newline='') as f:
   w=csv.writer(f);w.writerow(['scenario','algorithm','time','success','hops','latency_ms','messages','maintenance','state'])
