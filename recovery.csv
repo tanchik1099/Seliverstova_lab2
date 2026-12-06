@@ -1,0 +1,5 @@
+scenario,algorithm,baseline,recovery_s
+churn,Tapestry,1.0,20.0
+churn,Ping-pong,0.6584070796460177,
+mass,Tapestry,1.0,20.0
+mass,Ping-pong,0.6652507374631269,
